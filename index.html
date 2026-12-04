@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Transmon Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+/* VOICE work: a lab tool for people designing and characterising transmon qubits
+   IDEA a precision instrument: aluminium panel (the junction metal), black readout, orange pointer
+   PICTURE the live cosine well with its lowest levels and the f01, f12 transitions, redrawn on every keystroke
+   COLOUR aluminium #e9eaec ground, black ink, orange #ff4f00 for inputs and transitions; night #141517
+   TYPE Geist 600 + Geist, KaTeX for every formula
+   LAYOUT laptop: inputs left, readout + well + worked solution right; phone: readout bar, well, inputs, solution */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111214,#ececee);--mute:light-dark(#585c63,#9da1a8);--panel:light-dark(#f7f7f8,#1c1e21);--line:light-dark(#c8cad0,#34373c);--wall:light-dark(#dcdee2,#2a2d33);--acc:#ff4f00;--accs:light-dark(#fff1e9,#331b0f);--bad:light-dark(#c0141b,#ff6b6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(22px,3.2vw,44px);padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:0;text-wrap:balance}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:16px 40px;align-items:flex-end;justify-content:space-between}
+.top h1{font-size:clamp(32px,4.4vw,48px)}
+.top p{margin:10px 0 0;color:var(--mute);max-width:62ch}
+.mode{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--mute)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--panel)}
+.seg button{border:0;background:none;padding:0 14px;min-height:42px;border-radius:7px;cursor:pointer;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px;align-items:center}
+.presets>span{color:var(--mute);font-size:14px;margin-right:4px}
+.chip{border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:0 15px;min-height:42px;cursor:pointer}
+.chip:hover{border-color:var(--ink)}
+</style>
+<header class="band" style="padding-bottom:0"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Transmon calculator</h1>
+      <p>Type any two independent quantities and every other field follows from E<sub>J</sub> and E<sub>C</sub>. Energies are quoted as E/h, so they read in GHz or MHz.</p>
+    </div>
+    <div class="mode"><span id="mlab">Model</span>
+      <div class="seg" role="group" aria-labelledby="mlab">
+        <button type="button" data-m="a" aria-pressed="true">Analytic</button>
+        <button type="button" data-m="e" aria-pressed="false">Exact (diagonalised)</button>
+      </div>
+    </div>
+  </div>
+  <div class="presets" id="presets"><span>Examples</span></div>
+</div></header>
+
+<style>
+.main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);grid-template-rows:auto auto 1fr;grid-template-areas:"ctrl ro" "ctrl pic" "ctrl work";gap:16px 32px;align-items:start}
+.ctrl{grid-area:ctrl}.pic{grid-area:pic}.work{grid-area:work}
+.ro{grid-area:ro;display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px 20px;padding:14px 18px;background:var(--ink);color:var(--bg);border-radius:12px}
+.ro div{display:flex;flex-direction:column}
+.ro span{font-size:13px;opacity:.78}
+.ro b{font-size:clamp(22px,2.1vw,28px);font-weight:600;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums;line-height:1.2}
+.ro small{font-size:14px;font-weight:400;opacity:.78;margin-left:3px;letter-spacing:0}
+@media(max-width:820px){.main{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"ro" "pic" "ctrl" "work"}.ro{position:sticky;top:0;z-index:5;border-radius:0 0 12px 12px}}
+@media(max-width:520px){.ro{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 14px}.ro b{font-size:22px}}
+</style>
+<main class="band" style="padding-top:22px"><div class="wrap main">
+
+<div class="ro" aria-live="polite">
+  <div><span>Qubit f<sub>01</sub></span><b><output id="o-f01">—</output><small>GHz</small></b></div>
+  <div><span>Anharmonicity α</span><b><output id="o-al">—</output><small>MHz</small></b></div>
+  <div><span>E<sub>J</sub>/E<sub>C</sub></span><b><output id="o-r">—</output></b></div>
+  <div><span>Charge dispersion</span><b><output id="o-d">—</output><small id="ou-d"></small></b></div>
+</div>
+
+<style>
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;align-items:baseline;margin-bottom:6px}
+.cap h2{font-size:18px}.cap span{font-size:13px;color:var(--mute)}
+.fig{position:relative;height:clamp(300px,36vw,410px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+#empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);text-align:center;padding:24px}
+svg text{font-family:Geist,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:4px;stroke-linejoin:round}
+svg .ax{font-size:13px;fill:var(--mute)}
+svg .lb{font-size:15px;font-weight:500}
+svg .gl{stroke:var(--line);stroke-width:1}
+svg .wall{fill:var(--wall)}
+svg .pot{fill:none;stroke:var(--ink);stroke-width:2}
+svg .har{fill:none;stroke:var(--mute);stroke-width:1.4;stroke-dasharray:5 5}
+svg .lvl{stroke:var(--ink);stroke-width:2.6;stroke-linecap:round}
+svg .arr{stroke:var(--acc);stroke-width:2.6}
+svg .ta{fill:var(--acc);font-size:15px;font-weight:600}
+.lg{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--mute);margin-top:8px}
+.lg i{display:inline-block;width:22px;height:0;border-top:2.6px solid var(--ink);vertical-align:middle;margin-right:6px}
+.lg i.h{border-top:1.6px dashed var(--mute)}.lg i.t{border-color:var(--acc)}
+</style>
+<section class="pic box" aria-label="Energy diagram">
+  <div class="cap"><h2>Cosine well and its lowest levels</h2><span>E/h in GHz against phase φ</span></div>
+  <div class="fig"><svg id="well" role="img" aria-label="Potential U(φ) = E_J(1 − cos φ) with the four lowest energy levels"></svg><p id="empty">Enter two independent values to draw the well.</p></div>
+  <div class="lg"><span><i></i>Transmon levels, current model</span><span><i class="h"></i>Harmonic oscillator, same E<sub>J</sub> and E<sub>C</sub></span><span><i class="t"></i>Transitions</span></div>
+</section>
+
+<style>
+.status{padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);margin-bottom:14px;font-size:15px}
+.status b{font-weight:600;color:var(--acc)}
+.status.err{border-color:var(--bad);color:var(--bad)}
+.grp{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:4px 16px 6px;margin:0 0 14px}
+.grp h2{font-size:18px;padding:12px 0 8px;display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.grp h2 small{font-weight:400;color:var(--mute);font-size:13px;letter-spacing:0}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:2px 14px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.f label{display:flex;gap:4px 10px;align-items:baseline;flex-wrap:wrap;cursor:pointer}
+.f .sy{font-size:17px}
+.f .nm{color:var(--mute);font-size:14px}
+.f .fx{grid-column:1;font-size:15px;color:var(--mute);overflow-x:auto;overflow-y:hidden;padding-bottom:2px}
+.tag{display:none;font-size:13px;color:var(--acc);font-weight:600}
+.f.in .tag{display:inline}
+.ctl{grid-row:1/3;grid-column:2;display:flex;border:1px solid var(--line);border-radius:9px;background:var(--bg);overflow:hidden}
+.ctl input{flex:1;width:100%;border:0;background:none;padding:0 10px;min-height:44px;font-size:16px;text-align:right;font-variant-numeric:tabular-nums;outline:none}
+.ctl select,.ctl .un{flex:none;width:72px;border:0;border-left:1px solid var(--line);background:none;padding:0 6px;font-size:15px}
+.ctl select{cursor:pointer}.ctl select option{background:var(--panel);color:var(--ink)}
+.ctl .un{display:grid;place-items:center;color:var(--mute);font-size:14px}
+.ctl:focus-within{outline:2px solid var(--acc);outline-offset:1px}
+.f.in .ctl{border-color:var(--acc);box-shadow:inset 4px 0 0 var(--acc);background:var(--accs)}
+.f.in .ctl input{font-weight:600}
+.f.bad .ctl{border-color:var(--bad);box-shadow:inset 4px 0 0 var(--bad)}
+@media(max-width:460px){.f{grid-template-columns:minmax(0,1fr)}.ctl{grid-row:auto;grid-column:1}}
+</style>
+<section class="ctrl" aria-label="Quantities">
+  <div class="status" id="status" role="status">Type a value in any field.</div>
+  <div id="groups"></div>
+</section>
+
+<style>
+.work h2{font-size:18px}
+.work ol{list-style:none;margin:10px 0 0;padding:0}
+.work li{padding:9px 0;border-top:1px solid var(--line)}
+.work li .m{overflow-x:auto;overflow-y:hidden}
+.work li small{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.work li.warn small{color:var(--bad)}
+.work .katex-display{margin:0;text-align:left}.work .katex-display>.katex{text-align:left}
+.wbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.btn{border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:9px;min-height:42px;padding:0 16px;cursor:pointer;font-weight:500}
+#flash{font-size:13px;color:var(--mute)}
+</style>
+<section class="work box" aria-label="Worked solution">
+  <div class="wbar"><h2>Worked solution</h2><span><span id="flash"></span> <button class="btn" id="copy" type="button">Copy all values</button></span></div>
+  <ol id="steps"></ol>
+</section>
+
+</div></main>
+
+<style>
+.ref{background:var(--ink);color:var(--bg)}
+.ref h2{font-size:clamp(28px,3.4vw,40px);max-width:24ch}
+.ref>.wrap>p{color:color-mix(in srgb,var(--bg) 72%,var(--ink));max-width:70ch;margin:10px 0 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,470px),1fr));gap:28px 48px;margin-top:28px}
+.card{border-top:1px solid color-mix(in srgb,var(--bg) 35%,var(--ink));padding-top:14px}
+.card h3{font-size:18px;margin-bottom:6px}
+.card p{margin:6px 0 0;font-size:15px;color:color-mix(in srgb,var(--bg) 75%,var(--ink))}
+.card .txd{overflow-x:auto;overflow-y:hidden;padding:2px 0}
+.card .katex-display{margin:.5em 0}
+.ref a{color:inherit}
+</style>
+<section class="band ref"><div class="wrap">
+  <h2>Every formula the calculator uses</h2>
+  <p>Analytic mode uses the large-E<sub>J</sub>/E<sub>C</sub> expansion. Exact mode diagonalises the Cooper-pair-box Hamiltonian, so it stays correct from the charge regime up to deep transmons.</p>
+  <div class="cards">
+    <div class="card"><h3>Hamiltonian, solved exactly in the charge basis</h3>
+      <div class="txd">\hat H=4E_C(\hat n-n_g)^2-E_J\cos\hat\varphi</div>
+      <div class="txd">\langle n|\hat H|n\rangle=4E_C(n-n_g)^2</div><div class="txd">\langle n\pm1|\hat H|n\rangle=-\tfrac{E_J}{2}</div>
+      <p>Exact mode keeps charge states |n| ≤ N (N ≥ 15, grown with E<sub>J</sub>/E<sub>C</sub>), finds the lowest eigenvalues by Sturm bisection and averages n<sub>g</sub> = 0 and ½.</p></div>
+    <div class="card"><h3>In the transmon limit the levels form a weakly anharmonic ladder</h3>
+      <div class="txd">E_m\approx-E_J+\sqrt{8E_JE_C}\,\bigl(m+\tfrac12\bigr)-\tfrac{E_C}{12}\bigl(6m^2+6m+3\bigr)</div>
+      <div class="txd">hf_{01}\approx\sqrt{8E_JE_C}-E_C,\qquad hf_{12}\approx\sqrt{8E_JE_C}-2E_C</div><div class="txd">\alpha=f_{12}-f_{01}\approx-E_C</div>
+      <p id="accnote">f<sub>01</sub> is good to well under one percent once E<sub>J</sub>/E<sub>C</sub> ≳ 20; |α| is the weak spot, coming out about 13% above E<sub>C</sub> in exact diagonalisation at E<sub>J</sub>/E<sub>C</sub> = 60. Use exact mode when α matters.</p></div>
+    <div class="card"><h3>One junction number fixes E<sub>J</sub>, I<sub>c</sub>, L<sub>J</sub> and R<sub>n</sub></h3>
+      <div class="txd">E_J=\frac{\Phi_0I_c}{2\pi}=\frac{\hbar I_c}{2e}</div><div class="txd">L_J=\frac{\Phi_0}{2\pi I_c}=\frac{(\Phi_0/2\pi)^2}{E_J}</div>
+      <div class="txd">I_cR_n=\frac{\pi\Delta}{2e}\qquad(T\ll T_c)</div>
+      <p>The last line is the Ambegaokar–Baratoff relation. The default Δ = 180 µeV is the BCS gap of bulk aluminium (T<sub>c</sub> ≈ 1.18 K); thin Al films often reach T<sub>c</sub> ≈ 1.2–1.4 K, so Δ ≈ 182–213 µeV. Room-temperature probe resistance differs from the cold R<sub>n</sub> by roughly ten percent, so calibrate against your own process.</p></div>
+    <div class="card"><h3>The island's total capacitance fixes E<sub>C</sub></h3>
+      <div class="txd">E_C=\frac{e^2}{2C_\Sigma}</div><div class="txd">hf_p=\sqrt{8E_JE_C}=\frac{h}{2\pi\sqrt{L_JC_\Sigma}}</div>
+      <p>C<sub>Σ</sub> is everything the island sees: shunt pads, the junction itself, gate and coupling capacitors. f<sub>p</sub> is the small-oscillation plasma frequency.</p></div>
+    <div class="card"><h3>Charge dispersion falls exponentially with √(E<sub>J</sub>/E<sub>C</sub>)</h3>
+      <div class="txd">\varepsilon_m\approx(-1)^mE_C\,\frac{2^{4m+5}}{m!}\sqrt{\frac2\pi}\Bigl(\frac{E_J}{2E_C}\Bigr)^{\frac m2+\frac34}e^{-\sqrt{8E_J/E_C}}</div>
+      <div class="txd">\varepsilon_{01}=|\varepsilon_1-\varepsilon_0|</div>
+      <p>The peak-to-peak swing of f<sub>01</sub> as offset charge n<sub>g</sub> drifts. From <a href="https://arxiv.org/abs/cond-mat/0703002">Koch et al., Phys. Rev. A 76, 042319 (2007)</a>; exact mode computes it directly.</p></div>
+    <div class="card"><h3>Constants are exact SI values</h3>
+      <div class="txd">\Phi_0=\frac{h}{2e}=2.067834\times10^{-15}\,\text{Wb}</div><div class="txd">e=1.602177\times10^{-19}\,\text{C},\qquad h=6.626070\times10^{-34}\,\text{J\,s}</div>
+      <p id="handy">Rules of thumb: E<sub>J</sub>/h = 0.4967 GHz per nA of I<sub>c</sub>; E<sub>C</sub>/h = 19.37 GHz·fF ÷ C<sub>Σ</sub>; L<sub>J</sub> = 329.1 nH·nA ÷ I<sub>c</sub>; 1 GHz = 4.136 µeV = 48.0 mK.</p></div>
+  </div>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+{
+/*CORE*/
+const qe=1.602176634e-19,hP=6.62607015e-34,PHI0=hP/(2*qe),PI=Math.PI;
+const UN={E:{GHz:1,MHz:1e-3,'µeV':qe*1e-6/hP/1e9},F:{GHz:1,MHz:1e-3},I:{nA:1e-9,'µA':1e-6},L:{nH:1e-9,pH:1e-12},R:{'kΩ':1e3,'Ω':1},C:{fF:1e-15,pF:1e-12},X:{'':1}};
+let mode='a',gap=180;
+const dV=()=>gap*1e-6;
+const ic=EJ=>EJ*1e9*4*PI*qe,ej=I=>I/(4*PI*qe)/1e9;
+const F=[
+ {id:'EJ',g:0,u:'E',du:'GHz',sym:'E_J',nm:'Josephson energy',get:s=>s.EJ,cn:v=>({q:'EJ',t:v}),fx:()=>'E_J=\\frac{\\Phi_0 I_c}{2\\pi}'},
+ {id:'Ic',g:0,u:'I',du:'nA',sym:'I_c',nm:'Critical current',get:s=>ic(s.EJ),cn:v=>({q:'EJ',t:ej(v)}),fx:()=>'I_c=\\frac{2\\pi}{\\Phi_0}E_J'},
+ {id:'LJ',g:0,u:'L',du:'nH',sym:'L_J',nm:'Josephson inductance',get:s=>PHI0/(2*PI*ic(s.EJ)),cn:v=>({q:'EJ',t:ej(PHI0/(2*PI*v))}),fx:()=>'L_J=\\frac{\\Phi_0}{2\\pi I_c}'},
+ {id:'Rn',g:0,u:'R',du:'kΩ',sym:'R_n',nm:'Normal-state resistance',get:s=>PI*dV()/(2*ic(s.EJ)),cn:v=>({q:'EJ',t:ej(PI*dV()/(2*v))}),fx:()=>'R_n=\\frac{\\pi\\Delta}{2e\\,I_c}'},
+ {id:'EC',g:1,u:'E',du:'MHz',sym:'E_C',nm:'Charging energy',get:s=>s.EC,cn:v=>({q:'EC',t:v}),fx:()=>'E_C=\\frac{e^2}{2C_\\Sigma}'},
+ {id:'C',g:1,u:'C',du:'fF',sym:'C_\\Sigma',nm:'Total capacitance',get:s=>qe*qe/(2*hP*s.EC*1e9),cn:v=>({q:'EC',t:qe*qe/(2*hP*v)/1e9}),fx:()=>'C_\\Sigma=\\frac{e^2}{2E_C}'},
+ {id:'al',g:1,u:'E',du:'MHz',sym:'\\alpha',nm:'Anharmonicity',get:s=>s.S.al,cn:v=>({q:'al',t:-Math.abs(v)}),fx:()=>mode==='a'?'\\alpha=f_{12}-f_{01}\\approx-E_C':'\\alpha=f_{12}-f_{01}'},
+ {id:'f01',g:2,u:'F',du:'GHz',sym:'f_{01}',nm:'Qubit frequency',get:s=>s.S.f01,cn:v=>({q:'f01',t:v}),fx:()=>mode==='a'?'hf_{01}\\approx\\sqrt{8E_JE_C}-E_C':'hf_{01}=E_1-E_0'},
+ {id:'f12',g:2,u:'F',du:'GHz',sym:'f_{12}',nm:'Second transition',get:s=>s.S.f12,cn:v=>({q:'f12',t:v}),fx:()=>mode==='a'?'hf_{12}\\approx\\sqrt{8E_JE_C}-2E_C':'hf_{12}=E_2-E_1'},
+ {id:'fp',g:2,u:'F',du:'GHz',sym:'f_p',nm:'Plasma frequency',get:s=>s.S.fp,cn:v=>({q:'fp',t:v}),fx:()=>'hf_p=\\sqrt{8E_JE_C}=\\frac{h}{2\\pi\\sqrt{L_JC_\\Sigma}}'},
+ {id:'r',g:2,u:'X',du:'',sym:'E_J/E_C',nm:'Energy ratio',get:s=>s.EJ/s.EC,cn:v=>({q:'r',t:v}),fx:()=>'\\text{transmon regime: }E_J/E_C\\gtrsim20'}
+];
+function fact(m){let r=1;for(let i=2;i<=m;i++)r*=i;return r}
+// lowest n eigenvalues of the charge-basis Hamiltonian (symmetric tridiagonal) by Sturm bisection
+function lv(EJ,EC,ng,n){
+  const M=Math.min(90,Math.max(15,Math.ceil(4*Math.pow(EJ/EC,.25))+12)),N=2*M+1,d=new Float64Array(N);
+  let dmax=0;
+  for(let i=0;i<N;i++){const k=i-M-ng;d[i]=4*EC*k*k;if(d[i]>dmax)dmax=d[i]}
+  const b2=EJ*EJ/4;
+  const cnt=x=>{let c=0,q=d[0]-x;if(q<0)c++;for(let i=1;i<N;i++){q=d[i]-x-b2/(q===0?1e-300:q);if(q<0)c++}return c};
+  const out=[];let lo0=-EJ-1e-9;
+  for(let k=0;k<n;k++){let lo=lo0,hi=dmax+EJ;for(let it=0;it<64;it++){const m=(lo+hi)/2;if(cnt(m)>k)hi=m;else lo=m}const e=(lo+hi)/2;out.push(e);lo0=e-1e-12*Math.max(1,Math.abs(e))}
+  return out;
+}
+function spec(EJ,EC,md){
+  const fp=Math.sqrt(8*EJ*EC);let L,disp;
+  if(md==='a'){
+    L=[0,1,2,3].map(m=>-EJ+fp*(m+.5)-EC/12*(6*m*m+6*m+3));
+    const eps=m=>(m%2?-1:1)*EC*2**(4*m+5)/fact(m)*Math.sqrt(2/PI)*(EJ/(2*EC))**(m/2+.75)*Math.exp(-Math.sqrt(8*EJ/EC));
+    disp=Math.abs(eps(1)-eps(0));
+  }else{
+    const A=lv(EJ,EC,0,4),B=lv(EJ,EC,.5,4);
+    L=A.map((x,i)=>(x+B[i])/2);disp=Math.abs((B[1]-B[0])-(A[1]-A[0]));
+  }
+  return {fp,L,disp,f01:L[1]-L[0],f12:L[2]-L[1],al:L[2]-2*L[1]+L[0]};
+}
+const val=(q,EJ,EC,S)=>q==='EJ'?EJ:q==='EC'?EC:q==='r'?EJ/EC:q==='fp'?Math.sqrt(8*EJ*EC):S[q];
+const kind=q=>q==='EJ'?'J':q==='EC'?'C':(q==='al'&&mode==='a')?'C':'M';
+function newton(c,x,y,md){
+  const need=c.some(o=>o.q==='al'||o.q==='f01'||o.q==='f12');
+  const cl=v=>Math.min(11.5,Math.max(-11.5,v));
+  const Rf=(x,y)=>{const EJ=Math.exp(x),EC=Math.exp(y),S=need?spec(EJ,EC,md):null;return c.map(o=>(val(o.q,EJ,EC,S)-o.t)/Math.abs(o.t))};
+  let r=Rf(x,y),n=Math.hypot(r[0],r[1]);
+  for(let it=0;it<80&&n>1e-12;it++){
+    const h=1e-6,rx=Rf(x+h,y),ry=Rf(x,y+h);
+    const a=(rx[0]-r[0])/h,b=(ry[0]-r[0])/h,cc=(rx[1]-r[1])/h,d=(ry[1]-r[1])/h,det=a*d-b*cc;
+    if(!isFinite(det)||Math.abs(det)<1e-12)return null;
+    let sx=-(d*r[0]-b*r[1])/det,sy=-(a*r[1]-cc*r[0])/det;const m=Math.hypot(sx,sy);
+    if(m>1.5){sx*=1.5/m;sy*=1.5/m}
+    let lam=1,ok=false;
+    for(let k=0;k<30;k++){const nx=cl(x+lam*sx),ny=cl(y+lam*sy),nr=Rf(nx,ny),nn=Math.hypot(nr[0],nr[1]);if(nn<n){x=nx;y=ny;r=nr;n=nn;ok=true;break}lam/=2}
+    if(!ok)break;
+  }
+  return n<1e-9?{EJ:Math.exp(x),EC:Math.exp(y)}:null;
+}
+function solve(c,md){
+  const st=[[15,.25],[60,.2],[4,1],[300,.08],[1,4],[.3,.3],[30,2]];let best=null;
+  for(const [a,b] of st){const s=newton(c,Math.log(a),Math.log(b),'a');if(s&&(!best||s.EJ/s.EC>best.EJ/best.EC*1.000001))best=s}
+  if(md==='e'){
+    let s=best&&newton(c,Math.log(best.EJ),Math.log(best.EC),'e');
+    if(!s)for(const [a,b] of st){s=newton(c,Math.log(a),Math.log(b),'e');if(s)break}
+    best=s;
+  }
+  return best;
+}
+/*END*/
+
+const $=id=>document.getElementById(id);
+const FD=Object.fromEntries(F.map(f=>[f.id,f]));
+const UT={GHz:'\\text{GHz}',MHz:'\\text{MHz}',kHz:'\\text{kHz}',Hz:'\\text{Hz}','µeV':'\\mu\\text{eV}',nA:'\\text{nA}','µA':'\\mu\\text{A}',nH:'\\text{nH}',pH:'\\text{pH}','kΩ':'\\text{k}\\Omega','Ω':'\\Omega',fF:'\\text{fF}',pF:'\\text{pF}'};
+const GN=[['Junction','sets E<sub>J</sub>'],['Island','sets E<sub>C</sub>'],['Spectrum','needs both']];
+const PRE=[
+  {nm:'Measured qubit',set:{f01:['4.8','GHz'],al:['-230','MHz']}},
+  {nm:'Junction + capacitor',set:{Ic:['25','nA'],C:['85','fF']}},
+  {nm:'From probe resistance',set:{Rn:['9','kΩ'],C:['80','fF']}},
+  {nm:'Charge-sensitive',set:{r:['8',''],EC:['400','MHz']}}
+];
+let order=[],raw={},units={},last=null,R={ins:[],full:false},pend=0;
+F.forEach(f=>units[f.id]=f.du);
+
+function tx(el,t,disp){if(window.katex){try{katex.render(t,el,{throwOnError:false,displayMode:!!disp});return}catch(e){}}el.textContent=t}
+const parse=s=>{if(s==null)return null;s=String(s).trim().replace(/,/g,'.').replace(/[−–]/g,'-');if(!s)return null;const v=Number(s);return isFinite(v)?v:null};
+const fac=f=>f.u==='X'?1:UN[f.u][units[f.id]];
+const okv=(id,v)=>v!==null&&(id==='al'?v!==0:v>0);
+function fmt(v){if(!isFinite(v))return '';const a=Math.abs(v);if(a!==0&&(a>=1e6||a<1e-3))return v.toExponential(3).replace('e+','e');return String(Number(v.toPrecision(5)))}
+function texNum(v){const s=fmt(v),m=s.match(/^(-?[\d.]+)e(-?\d+)$/);return m?`${m[1]}\\times10^{${m[2]}}`:s}
+const qt=(id,base)=>texNum(base/fac(FD[id]))+(FD[id].u==='X'?'':'\\,'+UT[units[id]]);
+function dispFmt(d){if(!(d>=0))return ['—',''];if(d>=1e-3)return [fmt(d*1e3),'MHz'];if(d>=1e-6)return [fmt(d*1e6),'kHz'];if(d>=1e-9)return [fmt(d*1e9),'Hz'];return ['< 1','Hz']}
+
+const row=f=>`<div class="f" id="f-${f.id}"><label for="in-${f.id}"><span class="sy" id="sy-${f.id}"></span><span class="nm">${f.nm}</span><span class="tag">input</span></label><div class="ctl"><input id="in-${f.id}" data-id="${f.id}" inputmode="${f.id==='al'?'text':'decimal'}" autocomplete="off" spellcheck="false">${f.u==='X'?'<span class="un">ratio</span>':`<select id="u-${f.id}" data-id="${f.id}" aria-label="${f.nm} unit">${Object.keys(UN[f.u]).map(u=>`<option>${u}</option>`).join('')}</select>`}</div><div class="fx" id="fx-${f.id}"></div></div>`;
+const gapRow=`<div class="f"><label for="in-gap"><span class="sy" id="sy-gap"></span><span class="nm">Superconducting gap, used for R<sub>n</sub></span></label><div class="ctl"><input id="in-gap" inputmode="decimal" autocomplete="off" value="180"><span class="un">µeV</span></div><div class="fx" id="fx-gap"></div></div>`;
+$('groups').innerHTML=GN.map((g,gi)=>`<section class="grp"><h2>${g[0]} <small>${g[1]}</small></h2>${F.filter(f=>f.g===gi).map(row).join('')}${gi===0?gapRow:''}</section>`).join('');
+$('presets').insertAdjacentHTML('beforeend',PRE.map((p,i)=>`<button class="chip" type="button" data-p="${i}">${p.nm}</button>`).join(''));
+
+function renderFx(){F.forEach(f=>{tx($('sy-'+f.id),f.sym);tx($('fx-'+f.id),f.fx())});tx($('sy-gap'),'\\Delta');tx($('fx-gap'),'\\Delta\\approx1.764\\,k_BT_c');
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===mode)))}
+function syncUnits(){F.forEach(f=>{const s=$('u-'+f.id);if(s)s.value=units[f.id]})}
+
+function compute(){
+  const valid=order.filter(id=>okv(id,parse(raw[id])));
+  const cn=id=>FD[id].cn(parse(raw[id])*fac(FD[id]));
+  const a=valid[0];let b=null;
+  if(a)for(const id of valid.slice(1)){const k1=kind(cn(a).q),k2=kind(cn(id).q);if(!(k1===k2&&k1!=='M')){b=id;break}}
+  const ins=[a,b].filter(Boolean);
+  R={ins,full:false};
+  if(ins.length===2){const s=solve(ins.map(cn),mode);if(s){R.full=true;R.EJ=s.EJ;R.EC=s.EC;R.S=spec(s.EJ,s.EC,mode)}else R.err='No transmon reproduces these two values. Check their signs and sizes, for example |α| must be well below f01.'}
+  else if(a){const c=cn(a),k=kind(c.q);if(k==='J')R.EJ=c.t;else if(k==='C'){R.EC=c.q==='al'?-c.t:c.t;R.S={al:-R.EC}}}
+  const keep=last&&!ins.includes(last)&&String(raw[last]??'').trim()?[last]:[];
+  order=[...keep,...ins];
+  render();save();
+}
+
+function render(){
+  let badId=null;
+  for(const f of F){
+    const el=$('in-'+f.id),rw=$('f-'+f.id),isIn=R.ins.includes(f.id);
+    const bad=f.id===last&&!isIn&&String(raw[f.id]??'').trim()!=='';
+    rw.classList.toggle('in',isIn);rw.classList.toggle('bad',bad);
+    if(bad)badId=f.id;
+    if(isIn||bad)continue;
+    let v=null;
+    if(R.full)v=f.get(R);else if(R.EJ!=null&&f.g===0)v=f.get(R);else if(R.EC!=null&&f.g===1&&(f.id!=='al'||mode==='a'))v=f.get(R);
+    el.value=v==null||!isFinite(v)?'':fmt(v/fac(f));
+  }
+  const st=$('status'),nm=id=>FD[id].nm.toLowerCase();
+  st.classList.toggle('err',!!(R.err||badId));
+  if(badId)st.textContent=`${FD[badId].nm}: enter a number${badId==='al'?' other than zero':' greater than zero'}.`;
+  else if(R.err)st.textContent=R.err;
+  else if(R.ins.length===2)st.innerHTML=`Inputs: <b>${nm(R.ins[0])}</b> and <b>${nm(R.ins[1])}</b>. Type in any other field and it replaces the older input.`;
+  else if(R.ins.length===1){const k=kind(FD[R.ins[0]].cn(1).q);st.innerHTML=`Input: <b>${nm(R.ins[0])}</b>. Add one value from ${k==='J'?'the island or spectrum group':k==='C'?'the junction or spectrum group':'any other field'}.`}
+  else st.textContent='Type a value in any field, or pick an example above.';
+  const S=R.full?R.S:null;
+  $('o-f01').textContent=S?S.f01.toFixed(4):'—';
+  $('o-al').textContent=S?(S.al*1e3).toFixed(1):'—';
+  $('o-r').textContent=S?(R.EJ/R.EC).toFixed(1):'—';
+  const dd=S?dispFmt(S.disp):['—',''];$('o-d').textContent=dd[0];$('ou-d').textContent=dd[1];
+  steps();draw();
+}
+
+function steps(){
+  const L=[],ej=v=>qt('EJ',v),ec=v=>qt('EC',v);
+  for(const id of R.ins){
+    const f=FD[id],vb=parse(raw[id])*fac(f),c=f.cn(vb),t=qt(id,vb);let x;
+    switch(id){
+      case 'EJ':x=`E_J=${t}`;break;
+      case 'Ic':x=`E_J=\\dfrac{\\Phi_0 I_c}{2\\pi}=\\dfrac{\\Phi_0\\cdot${t}}{2\\pi}=${ej(c.t)}`;break;
+      case 'LJ':x=`E_J=\\dfrac{(\\Phi_0/2\\pi)^2}{L_J}=\\dfrac{(\\Phi_0/2\\pi)^2}{${t}}=${ej(c.t)}`;break;
+      case 'Rn':x=`I_c=\\dfrac{\\pi\\Delta}{2eR_n}=\\dfrac{\\pi\\cdot${texNum(gap)}\\,\\mu\\text{eV}}{2e\\cdot${t}}=${qt('Ic',ic(c.t))}\\;\\Rightarrow\\;E_J=${ej(c.t)}`;break;
+      case 'EC':x=`E_C=${t}`;break;
+      case 'C':x=`E_C=\\dfrac{e^2}{2C_\\Sigma}=\\dfrac{e^2}{2\\cdot${t}}=${ec(c.t)}`;break;
+      case 'al':x=mode==='a'?`E_C\\approx-\\alpha=${ec(-c.t)}`:`(E_2-E_1)-(E_1-E_0)=${qt('al',c.t)}`;break;
+      case 'f01':x=mode==='a'?`\\sqrt{8E_JE_C}-E_C=${t}`:`E_1-E_0=${t}`;break;
+      case 'f12':x=mode==='a'?`\\sqrt{8E_JE_C}-2E_C=${t}`:`E_2-E_1=${t}`;break;
+      case 'fp':x=`\\sqrt{8E_JE_C}=${t}`;break;
+      case 'r':x=`E_J/E_C=${t}`;break;
+    }
+    L.push({x,n:'Input: '+f.nm.toLowerCase()});
+  }
+  const derived=f=>{const lhs=f.id==='r'?'E_J/E_C':f.fx();L.push({x:`${lhs}=${qt(f.id,f.get(R))}`})};
+  if(R.full){
+    L.push({x:`\\Rightarrow\\;\\begin{aligned}E_J&=${ej(R.EJ)}\\\\E_C&=${ec(R.EC)}\\end{aligned}`,n:mode==='a'?'Both input equations solved together for the Josephson and charging energies':'Newton iteration on the exact eigenvalues, started from the analytic solution'});
+    F.filter(f=>!R.ins.includes(f.id)&&f.id!=='EJ'&&f.id!=='EC').forEach(derived);
+    const dd=dispFmt(R.S.disp);
+    L.push({x:`\\varepsilon_{01}=|\\varepsilon_1-\\varepsilon_0|=${dd[0].replace('<','<\\,')}\\,\\text{${dd[1]}}`,n:mode==='a'?'Koch et al. asymptotic formula':'Exact: f01 at offset charge ½ minus f01 at offset charge 0'});
+    const r=R.EJ/R.EC;
+    if(mode==='a'){const X=spec(R.EJ,R.EC,'e');L.push({x:`\\text{exact: }f_{01}=${texNum(X.f01)}\\,\\text{GHz},\\;\\alpha=${texNum(X.al*1e3)}\\,\\text{MHz}`,n:`Exact diagonalisation of the same two energies, for comparison${r<20?'. EJ/EC is below 20, so the analytic numbers above are unreliable: switch to Exact.':''}`,w:r<20})}
+    else if(r<20)L.push({x:`E_J/E_C=${texNum(r)}<20`,n:'Charge-sensitive regime: f01 moves by the dispersion above as offset charge drifts.',w:true});
+  }else if(R.EJ!=null)F.filter(f=>f.g===0&&!R.ins.includes(f.id)).forEach(derived);
+  else if(R.EC!=null)F.filter(f=>f.g===1&&!R.ins.includes(f.id)&&(f.id!=='al'||mode==='a')).forEach(derived);
+  const ol=$('steps');
+  if(!L.length){ol.innerHTML='<li><small>The equations appear here as soon as you enter a value.</small></li>';return}
+  ol.innerHTML=L.map((s,i)=>`<li${s.w?' class="warn"':''}><div class="m" id="st${i}"></div>${s.n?`<small></small>`:''}</li>`).join('');
+  L.forEach((s,i)=>{tx($('st'+i),s.x,true);if(s.n)$('st'+i).nextElementSibling.textContent=s.n});
+}
+
+const svg=$('well');
+const nice=x=>{const p=10**Math.floor(Math.log10(x)),m=x/p;return (m<1.5?1:m<3?2:m<7?5:10)*p};
+const PL={'-1':'−π','-0.75':'−3π/4','-0.5':'−π/2','-0.25':'−π/4','0':'0','0.25':'π/4','0.5':'π/2','0.75':'3π/4','1':'π'};
+function draw(){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  if(!R.full){svg.innerHTML='';$('empty').hidden=false;return}
+  $('empty').hidden=true;
+  const EJ=R.EJ,S=R.S,e=S.L.map(x=>x+EJ),fp=S.fp,sm=W<520;
+  let top=e[3]+0.45*(e[1]-e[0]),pm;
+  if(top>=1.94*EJ){pm=PI;top=Math.max(top,2.12*EJ)}else pm=Math.min(PI,Math.acos(1-top/EJ)*1.15);
+  const ml=sm?38:48,mr=12,mt=10,mb=30,pw=W-ml-mr,ph=H-mt-mb;
+  const X=p=>(ml+(p+pm)/(2*pm)*pw).toFixed(1),Y=E=>(mt+ph-E/top*ph).toFixed(1),wid=E=>E<2*EJ?Math.min(pm,Math.acos(1-E/EJ)):pm;
+  let o=`<defs><clipPath id="cp"><rect x="${ml}" y="${mt}" width="${pw}" height="${ph}"/></clipPath><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#ff4f00"/></marker></defs>`;
+  const step=nice(top/(sm?3:5));
+  for(let v=0;v<=top*1.0001;v+=step)o+=`<line class="gl" x1="${ml}" x2="${W-mr}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${ml-7}" y="${+Y(v)+4}" text-anchor="end">${+v.toPrecision(3)}</text>`;
+  const xs=pm>(sm?1.6:1.3)?PI/2:PI/4;
+  for(let k=Math.ceil(-pm/xs-1e-9);k*xs<=pm+1e-9;k++)o+=`<text class="ax" x="${X(k*xs)}" y="${H-8}" text-anchor="middle">${PL[String(Math.round(k*xs/PI*4)/4)]||''}</text>`;
+  let pp='',hp='';
+  for(let i=0;i<=160;i++){const p=-pm+2*pm*i/160;pp+=`${i?'L':'M'}${X(p)},${Y(EJ*(1-Math.cos(p)))}`;hp+=`${i?'L':'M'}${X(p)},${Y(EJ*p*p/2)}`}
+  o+=`<g clip-path="url(#cp)"><path class="wall" d="${pp}L${X(pm)},${Y(0)}L${X(-pm)},${Y(0)}Z"/><path class="har" d="${hp}"/>`;
+  for(let m=0;m<4;m++){const Eh=fp*(m+.5);if(Eh<top){const w=Math.min(pm,Math.sqrt(2*Eh/EJ));o+=`<line class="har" x1="${X(-w)}" x2="${X(w)}" y1="${Y(Eh)}" y2="${Y(Eh)}"/>`}}
+  o+=`<path class="pot" d="${pp}"/></g>`;
+  for(let m=0;m<4;m++){const w=wid(e[m]),xl=+X(-w);o+=`<line class="lvl" x1="${xl}" x2="${X(w)}" y1="${Y(e[m])}" y2="${Y(e[m])}"/>`;
+    o+=xl-ml>34?`<text class="lb" x="${xl-8}" y="${+Y(e[m])+5}" text-anchor="end">|${m}⟩</text>`:`<text class="lb" x="${xl+6}" y="${+Y(e[m])-7}">|${m}⟩</text>`}
+  const w0=wid(e[0]),xa=X(-0.38*w0),xb=X(0.38*w0);
+  o+=`<line class="arr" x1="${xa}" x2="${xa}" y1="${+Y(e[0])-2}" y2="${+Y(e[1])+4}" marker-end="url(#ah)"/><text class="ta" x="${xa-8}" y="${(+Y(e[0])+ +Y(e[1]))/2+5}" text-anchor="end">f<tspan dy="4" font-size="13">01</tspan></text>`;
+  o+=`<line class="arr" x1="${xb}" x2="${xb}" y1="${+Y(e[1])-2}" y2="${+Y(e[2])+4}" marker-end="url(#ah)"/><text class="ta" x="${+xb+8}" y="${(+Y(e[1])+ +Y(e[2]))/2+5}">f<tspan dy="4" font-size="13">12</tspan></text>`;
+  svg.innerHTML=o;
+}
+const ro=new ResizeObserver(()=>draw());ro.observe(svg);
+
+function save(){try{localStorage.setItem('transmon-calc-v1',JSON.stringify({mode,gap,order:R.ins,raw:Object.fromEntries(R.ins.map(id=>[id,raw[id]])),units}))}catch(e){}}
+function load(){try{const d=JSON.parse(localStorage.getItem('transmon-calc-v1')||'null');if(!d||!Array.isArray(d.order)||!d.order.length)return false;
+  mode=d.mode==='e'?'e':'a';if(d.gap>0)gap=+d.gap;
+  for(const f of F){const u=d.units&&d.units[f.id];if(f.u!=='X'&&u in UN[f.u])units[f.id]=u}
+  order=d.order.filter(id=>FD[id]);order.forEach(id=>raw[id]=String(d.raw[id]??''));return order.length>0}catch(e){return false}}
+function fillInputs(){order.forEach(id=>$('in-'+id).value=raw[id]);$('in-gap').value=String(gap)}
+function preset(p){for(const [id,[v,u]] of Object.entries(p.set)){if(u)units[id]=u;raw[id]=v}order=Object.keys(p.set);last=null;syncUnits();fillInputs();compute()}
+const sched=()=>{if(!pend)pend=requestAnimationFrame(()=>{pend=0;compute()})};
+
+$('groups').addEventListener('input',ev=>{const t=ev.target;
+  if(t.id==='in-gap'){const v=parse(t.value);if(v>0){gap=v;sched()}return}
+  const id=t.dataset.id;if(!id||t.tagName!=='INPUT')return;
+  raw[id]=t.value;last=id;order=[id,...order.filter(x=>x!==id)];sched()});
+$('groups').addEventListener('change',ev=>{const t=ev.target,id=t.dataset.id;if(!id)return;
+  if(t.tagName==='SELECT'){const f=FD[id],old=fac(f);units[id]=t.value;
+    if(order.includes(id)){const v=parse(raw[id]);if(v!==null){raw[id]=fmt(v*old/fac(f));$('in-'+id).value=raw[id]}}compute()}
+  else if(id==='al'){const v=parse(t.value);if(v>0){raw.al='-'+String(t.value).trim();t.value=raw.al;compute()}}});
+$('presets').addEventListener('click',ev=>{const b=ev.target.closest('[data-p]');if(b)preset(PRE[+b.dataset.p])});
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.m;renderFx();compute()}));
+$('copy').addEventListener('click',()=>{
+  const t=F.map(f=>`${f.nm}\t${$('in-'+f.id).value}\t${f.u==='X'?'':units[f.id]}${R.ins.includes(f.id)?'\tinput':''}`).join('\n')+`\nCharge dispersion\t${$('o-d').textContent}\t${$('ou-d').textContent}\nSuperconducting gap\t${gap}\tµeV\nModel\t${mode==='a'?'analytic':'exact diagonalisation'}`;
+  const fl=m=>{$('flash').textContent=m;setTimeout(()=>$('flash').textContent='',2500)};
+  try{navigator.clipboard.writeText(t).then(()=>fl('Copied'),()=>fl('The browser blocked copying'))}catch(e){fl('The browser blocked copying')}});
+
+document.querySelectorAll('.txd').forEach(el=>tx(el,el.textContent.trim(),true));
+if(load()){syncUnits();fillInputs();renderFx();compute()}else{renderFx();preset(PRE[0])}
+}
+</script>
+</body></html>
